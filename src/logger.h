@@ -15,11 +15,10 @@ static inline bool     time_valid() { return now_s() > MIN_VALID_EPOCH; }
 struct Reading {
   uint32_t t;                // Unix epoch seconds, UTC
   float temp, hum, pres;     // degrees C, % relative humidity, hPa
-  uint32_t voc;              // raw gas resistance in ohms (unit still to be decided)
   bool valid;
 };
 
-static Reading g_latest = {0, 0, 0, 0, 0, false};
+static Reading g_latest = {0, 0, 0, 0, false};
 
 // "/data/YYYYMMDD.csv" for the UTC day containing t
 static void day_path(uint32_t t, char* out, size_t n) {
@@ -41,8 +40,8 @@ static bool log_reading(const Reading& r) {
   bool fresh = !SD.exists(path);
   File f = SD.open(path, FILE_APPEND);
   if (!f) return false;
-  if (fresh) f.println("t,temp,hum,pres,voc");
-  f.printf("%lu,%.2f,%.1f,%.1f,%lu\n", (unsigned long)r.t, r.temp, r.hum, r.pres, (unsigned long)r.voc);
+  if (fresh) f.println("t,temp,hum,pres");
+  f.printf("%lu,%.2f,%.1f,%.1f\n", (unsigned long)r.t, r.temp, r.hum, r.pres);
   f.close();
   g_latest = r;
   g_latest.valid = true;
@@ -67,10 +66,10 @@ static void load_latest() {
     while (end > buf && (end[-1] == '\n' || end[-1] == '\r')) *--end = 0;
     char* nl = strrchr(buf, '\n');
     char* line = nl ? nl + 1 : buf;
-    unsigned long t, voc;
+    unsigned long t;
     float a, b, c;
-    if (sscanf(line, "%lu,%f,%f,%f,%lu", &t, &a, &b, &c, &voc) == 5) {
-      g_latest = {(uint32_t)t, a, b, c, (uint32_t)voc, true};
+    if (sscanf(line, "%lu,%f,%f,%f", &t, &a, &b, &c) == 4) {   // old rows with a 5th (gas) column still parse
+      g_latest = {(uint32_t)t, a, b, c, true};
     }
   }
 }

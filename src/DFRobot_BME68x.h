@@ -18,7 +18,7 @@
 
 #include "bsec_integration.h"
 
-#define BME68X_SEALEVEL 1015
+#define BME68X_SEALEVEL 1016
 
 /**\name C standard macros */
 #ifndef NULL

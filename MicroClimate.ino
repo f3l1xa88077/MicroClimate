@@ -1,5 +1,5 @@
 // MicroClimate: always-on room monitor.
-//  - reads the BME688 every 5 minutes and appends a row to the SD card
+//  - reads the BME688 every minute and appends a row to the SD card
 //  - serves the dashboard (index.html on the SD card) and its JSON API over Wi-Fi
 //  - tracks when the PC is on from heartbeats sent by a script on the PC
 //
@@ -78,9 +78,9 @@ static void time_start() {
 
 // ---------------------------------------------------------------- sensor
 static void take_sample() {
-  // The sensor needs about a second to convert; the web server pauses for that time once every 5 minutes.
+  // The gas heater is switched off in setup(), so a reading takes only a few tens of milliseconds.
   bme.startConvert();
-  delay(1000);
+  delay(250);
   bme.update();
 
   Reading r;
@@ -88,11 +88,10 @@ static void take_sample() {
   r.temp  = bme.readTemperature() / 100.0f;     // degrees C
   r.hum   = bme.readHumidity() / 1000.0f;       // % relative humidity
   r.pres  = bme.readPressure() / 100.0f;        // Pa to hPa
-  r.voc   = (uint32_t)bme.readGasResistance();  // raw ohms for now
   r.valid = true;
 
-  Serial.printf("t=%lu temp=%.2f C hum=%.1f %% pres=%.1f hPa gas=%lu ohm\n",
-                (unsigned long)r.t, r.temp, r.hum, r.pres, (unsigned long)r.voc);
+  Serial.printf("t=%lu temp=%.2f C hum=%.1f %% pres=%.1f hPa\n",
+                (unsigned long)r.t, r.temp, r.hum, r.pres);
 
   if (r.temp < -40 || r.temp > 85 || r.hum < 0 || r.hum > 100 || r.pres < 300 || r.pres > 1100) {
     Serial.println("Reading out of range, not logged");
@@ -112,24 +111,27 @@ void setup() {
 
   init_sd(sck, miso, mosi, sd_cs);
   init_bme(sck, miso, mosi, bme_cs, bme);
+  if (!bme.setGasHeater(0, 0)) Serial.println("Could not switch the gas heater off");   // no VOC measurement, no heater
   if (SD.cardType() == CARD_NONE) Serial.println("No SD card detected");
   logger_begin();
 
   wifi_start();
   time_start();
   web_begin();
-  Serial.println("Ready: http://" HOSTNAME ".local/");
+  Serial.println("Web server started");
+  if (WiFi.status() == WL_CONNECTED) { Serial.print("Try http://"); Serial.println(WiFi.localIP()); }
 }
 
 void loop() {
   server.handleClient();
+  mdns_check();
   pc_tick();
   wifi_watchdog();
 
   if (time_valid()) {
     if (!g_latest_loaded) { load_latest(); g_latest_loaded = true; }
 
-    // One sample per 1 minute slot of the wall clock (00:00, 00:01, ...)
+    // One sample per slot of the wall clock (every SAMPLE_INTERVAL_S seconds, on the minute for 60)
     uint32_t slot = now_s() / SAMPLE_INTERVAL_S;
     if (slot != g_last_slot) {
       g_last_slot = slot;

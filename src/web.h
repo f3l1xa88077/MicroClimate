@@ -34,18 +34,19 @@ static void begin_json_stream() {
   server.send(200, "application/json", "");
 }
 
-// "t,temp,hum,pres,voc" -> {"t":..,"temp":..,"hum":..,"pres":..,"voc":..}. Returns false for the header or a bad line.
+// "t,temp,hum,pres" -> {"t":..,"temp":..,"hum":..,"pres":..}. Old rows with a 5th column are accepted and the extra column is dropped.
+// Returns false for the header or a bad line.
 static bool row_to_json(char* line, uint32_t& t, char* out, size_t outsz) {
   char* save = nullptr;
   char* f[5];
   int i = 0;
   for (char* p = strtok_r(line, ",\r\n", &save); p && i < 5; p = strtok_r(nullptr, ",\r\n", &save)) f[i++] = p;
-  if (i < 5) return false;
+  if (i < 4) return false;
   char* e = nullptr;
   unsigned long tt = strtoul(f[0], &e, 10);
   if (e == f[0] || *e != 0) return false;
   t = (uint32_t)tt;
-  snprintf(out, outsz, "{\"t\":%lu,\"temp\":%s,\"hum\":%s,\"pres\":%s,\"voc\":%s}", tt, f[1], f[2], f[3], f[4]);
+  snprintf(out, outsz, "{\"t\":%lu,\"temp\":%s,\"hum\":%s,\"pres\":%s}", tt, f[1], f[2], f[3]);
   return true;
 }
 
@@ -55,8 +56,8 @@ static void handle_data() {
   if (server.hasArg("last")) {
     char b[128] = "[]";
     if (g_latest.valid) {
-      snprintf(b, sizeof(b), "[{\"t\":%lu,\"temp\":%.2f,\"hum\":%.1f,\"pres\":%.1f,\"voc\":%lu}]",
-               (unsigned long)g_latest.t, g_latest.temp, g_latest.hum, g_latest.pres, (unsigned long)g_latest.voc);
+      snprintf(b, sizeof(b), "[{\"t\":%lu,\"temp\":%.2f,\"hum\":%.1f,\"pres\":%.1f}]",
+               (unsigned long)g_latest.t, g_latest.temp, g_latest.hum, g_latest.pres);
     }
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", b);

@@ -12,7 +12,7 @@
 
 static struct        bme68x_dev bme68x_sensor;
 static struct        bme68x_field_data bme68x_data;
-static uint8_t       convertCmd = (0x05 << 5) | (0x05 << 2) | (0x01);
+static uint8_t       convertCmd = (0x01 << 5) | (0x01 << 2) | (0x01);
 static uint8_t       iaqReady_ = 0;
 
 
@@ -64,10 +64,10 @@ int16_t DFRobot_BME68x::begin(void)
   uint8_t       set_required_settings;
 
 	/* Set the temperature, pressure and humidity settings */
-	bme68x_sensor.tph_sett.os_hum = BME68X_OS_2X;
-	bme68x_sensor.tph_sett.os_pres = BME68X_OS_4X;
-	bme68x_sensor.tph_sett.os_temp = BME68X_OS_8X;
-	bme68x_sensor.tph_sett.filter = BME68X_FILTER_SIZE_3;
+	bme68x_sensor.tph_sett.os_hum = BME68X_OS_1X;
+	bme68x_sensor.tph_sett.os_pres = BME68X_OS_1X;
+	bme68x_sensor.tph_sett.os_temp = BME68X_OS_1X;
+	bme68x_sensor.tph_sett.filter = BME68X_FILTER_SIZE_0; // SIZE_0, 1, 3, 7, 15, 31, 63, 127
   setGasHeater(320, 150);
 
   /* Select the power mode */

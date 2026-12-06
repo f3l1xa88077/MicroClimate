@@ -53,7 +53,7 @@ canvas{width:100%;height:100%;display:block;touch-action:pan-y}
 #tip b{font-weight:600}
 #tip i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
 .note{color:var(--mut);font-size:12px;margin-top:8px}
-.key.night{background:rgba(150,165,190,.22)}
+.key.day{background:rgba(255,214,140,.30)}
 .key{display:inline-block;width:14px;height:10px;background:var(--shade);border:1px solid var(--line);vertical-align:middle;margin-right:4px}
 </style>
 </head>
@@ -64,34 +64,33 @@ canvas{width:100%;height:100%;display:block;touch-action:pan-y}
  <section class="sec">
   <div class="bar"><span class="lab">Compare</span><div class="seg" id="cmps"></div><div class="acts" style="margin-left:auto"><label class="chk"><input type="checkbox" id="shade" checked> Show PC on time</label><label class="chk"><input type="checkbox" id="night" checked> Show day/night</label><button class="t" id="exV">Export view (CSV)</button></div></div>
   <div id="wrap"><canvas id="c"></canvas><div id="tip"></div></div>
-  <div class="note"><span class="key"></span>PC on. <span class="key night"></span>Night. Readings are logged every 5 minute(s), and gaps in a line mean the sensor did not log. Each reading has its own panel and its own scale, with units on the left axis. Drag on the chart to zoom, double-click to reset.</div>
+  <div class="note"><span class="key"></span>PC on. <span class="key day"></span>Day. Readings are logged every minute, and gaps in a line mean the sensor did not log. Each reading has its own panel and its own scale, with units on the left axis. Drag on the chart to zoom, double-click to reset.</div>
   <div class="note" id="sum"></div>
  </section>
 </div></main>
 <script>
 // ---- config: change these to match your ESP32 routes ----
-const API_DATA='/api/data';   // -> [{t:epochSeconds,temp,hum,pres,voc}, ...]
+const API_DATA='/api/data';   // -> [{t:epochSeconds,temp,hum,pres}, ...]
 const API_PC='/api/pc';       // -> [{s:epochSeconds,e:epochSecondsOrNull}, ...]
-const REFRESH_MS=60000, GAP_S=900;
+const REFRESH_MS=60000, GAP_S=180;
 const OUT_LAT=-31.95, OUT_LON=115.86;  // outside weather location (Open-Meteo, no API key needed)
 // ----------------------------------------------------------
 const S=[
  {k:'temp',n:'Temperature',u:'°C',c:'#ff7a59',d:1},
  {k:'hum',n:'Humidity',u:'%',c:'#38bdf8',d:1},
- {k:'pres',n:'Pressure',u:'hPa',c:'#a78bfa',d:1},
- {k:'voc',n:'VOC',u:'',c:'#34d399',d:0}];
-const R=[['1 hour',3600],['1 day',86400],['7 days',604800],['Custom',-1]];
+ {k:'pres',n:'Pressure',u:'hPa',c:'#a78bfa',d:1}];
+const R=[['3 hours',10800],['1 day',86400],['7 days',604800],['Custom',-1]];
 const $=id=>document.getElementById(id);
 let sv={};try{sv=JSON.parse(localStorage.getItem('envdash')||'{}')||{}}catch(e){}
-let data=[],pc=[],view=[],win=sv.win||{s:86400},on=sv.on||{temp:1,hum:1,pres:1,voc:1},hoverT=null,demo=false,t0=0,t1=1,drag=null,gapS=GAP_S,cmp=null,out=[],outView=[],outSrc='',latest=null,loadId=0;
+let data=[],pc=[],view=[],win=sv.win||{s:86400},on=sv.on||{temp:1,hum:1,pres:1},hoverT=null,demo=false,t0=0,t1=1,drag=null,gapS=GAP_S,cmp=null,out=[],outView=[],outSrc='',latest=null,loadId=0;
+if(win.s!=null&&!R.some(r=>r[1]===win.s))win={s:86400};   // a saved timeframe that no longer exists falls back to 1 day
 
 function mock(){
  demo=true;const n=Math.floor(Date.now()/1000/300)*300,out=[];
  for(let t=n-30*86400;t<=n;t+=300){const h=((t%86400)/3600),d=t/86400;
   out.push({t,temp:21+3*Math.sin((h-9)/24*6.283)+Math.sin(d)*1.5+Math.random()*.2,
    hum:48+8*Math.sin((h-3)/24*6.283)+Math.sin(d/2)*6+Math.random()*.5,
-   pres:1013+8*Math.sin(d/3)+Math.random()*.3,
-   voc:60000+25000*Math.sin(h/24*12.566)+Math.random()*3000})}
+   pres:1013+8*Math.sin(d/3)+Math.random()*.3})}
  data=out;pc=[];
  for(let day=Math.floor(n/86400)-30;day<=n/86400;day++){const s=day*86400+(8+Math.random()*3)*3600,e=s+(8+Math.random()*5)*3600;pc.push({s,e:e>n?null:e})}
 }
@@ -116,7 +115,7 @@ function render(){
  S.forEach(s=>{const b=document.createElement('button');b.className='chip';b.style.setProperty('--c',s.c);
   b.setAttribute('aria-pressed',cmp?s.k===cmp:!!on[s.k]);
   b.innerHTML='<span>'+s.n+'</span><b>'+(vl&&vl[s.k]!=null?vl[s.k].toFixed(s.d):'–')+' <small>'+s.u+'</small></b>'+statLine(s);
-  b.onclick=()=>{if(cmp)cmp=s.k==='voc'?null:s.k;else on[s.k]=!on[s.k];render()};$('chips').appendChild(b)});
+  b.onclick=()=>{if(cmp)cmp=s.k;else on[s.k]=!on[s.k];render()};$('chips').appendChild(b)});
  draw()
 }
 const PL=72,PR=14,XS=[60,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,604800,1209600,2592000];
@@ -133,7 +132,7 @@ function draw(){
  // x ticks on round local times
  const span=t1-t0,off=-new Date(t0*1000).getTimezoneOffset()*60,step=XS.find(v=>span/v<=Math.max(3,W/95))||XS[XS.length-1],ticks=[];
  for(let t=Math.ceil((t0+off)/step)*step-off;t<=t1;t+=step)ticks.push(t);
- const nights=$('night').checked?nightList(t0,t1):[];
+ const days=$('night').checked?dayList(t0,t1):[];
  vis.forEach((s,i)=>{
   const top=T+i*(PH+gap),bot=top+PH;
   let lo=Infinity,hi=-Infinity;
@@ -142,7 +141,7 @@ function draw(){
   if(lo===Infinity){lo=0;hi=1}if(hi-lo<1e-9){hi=lo+1}const pad=(hi-lo)*.1;lo-=pad;hi+=pad;
   s.lo=lo;s.hi=hi;s.top=top;s.ph=PH;
   const Y=v=>bot-(v-lo)/(hi-lo)*PH;
-  if($('night').checked){g.fillStyle='rgba(150,165,190,.10)';nights.forEach(([a,b])=>{const x0=Math.max(a,t0),x1=Math.min(b,t1);if(x1>x0)g.fillRect(X(x0),top,Math.max(1,X(x1)-X(x0)),PH)})}
+  if($('night').checked){g.fillStyle='rgba(255,214,140,.07)';days.forEach(([a,b])=>{const x0=Math.max(a,t0),x1=Math.min(b,t1);if(x1>x0)g.fillRect(X(x0),top,Math.max(1,X(x1)-X(x0)),PH)})}
   if($('shade').checked){g.fillStyle=sh;pc.forEach(p=>{const a=Math.max(p.s,t0),b=Math.min(p.e==null?t1:p.e,t1);if(b>a)g.fillRect(X(a),top,Math.max(1,X(b)-X(a)),PH)})}
   // grid
   g.lineWidth=1;g.strokeStyle=gr;
@@ -187,7 +186,7 @@ function sunDay(d){if(sunC[d])return sunC[d];
  Jt=Js+0.0053*Math.sin(M*r)-0.0069*Math.sin(2*Lm*r),sd=Math.sin(Lm*r)*Math.sin(23.4397*r),cd=Math.cos(Math.asin(sd)),
  cw=(Math.sin(-0.833*r)-Math.sin(OUT_LAT*r)*sd)/(Math.cos(OUT_LAT*r)*cd),w=Math.acos(Math.max(-1,Math.min(1,cw)))/r/360;
  return sunC[d]=[(10957.5+Jt-w)*86400,(10957.5+Jt+w)*86400]}
-function nightList(a,b){const o=[];for(let d=Math.floor(a/86400)-2;d<=Math.floor(b/86400)+2;d++)o.push([sunDay(d)[1],sunDay(d+1)[0]]);return o}
+function dayList(a,b){const o=[];for(let d=Math.floor(a/86400)-2;d<=Math.floor(b/86400)+2;d++)o.push([sunDay(d)[0],sunDay(d)[1]]);return o}
 function setWin(){
  if(win.a!=null){t0=win.a;t1=win.b}else{t1=data.length?data[data.length-1].t:Date.now()/1000;t0=t1-win.s}
  view=data.filter(p=>p.t>=t0&&p.t<=t1);
@@ -226,8 +225,8 @@ function fillCustom(){$('ca').value=loc(t0);$('cb').value=loc(t1)}
 function near(t){let a=0,b=view.length-1;while(b-a>1){const m=(a+b)>>1;view[m].t<t?a=m:b=m}return Math.abs(view[a].t-t)<=Math.abs(view[b].t-t)?view[a]:view[b]}
 function pcOn(t){return pc.some(p=>t>=p.s&&(p.e==null||t<=p.e))}
 function csv(rows,name){
- const head='time_iso,epoch_s,temperature_c,humidity_pct,pressure_hpa,voc,pc_on'+(out.length?',outside_temperature_c,outside_humidity_pct,outside_pressure_hpa':'')+'\n';
- const body=rows.map(p=>[new Date(p.t*1000).toISOString(),p.t,p.temp??'',p.hum??'',p.pres??'',p.voc??'',pcOn(p.t)?1:0,...(out.length?['temp','hum','pres'].map(k=>{const o=outAt(p.t,k);return o==null?'':o.toFixed(2)}):[])].join(',')).join('\n');
+ const head='time_iso,epoch_s,temperature_c,humidity_pct,pressure_hpa,pc_on'+(out.length?',outside_temperature_c,outside_humidity_pct,outside_pressure_hpa':'')+'\n';
+ const body=rows.map(p=>[new Date(p.t*1000).toISOString(),p.t,p.temp??'',p.hum??'',p.pres??'',pcOn(p.t)?1:0,...(out.length?['temp','hum','pres'].map(k=>{const o=outAt(p.t,k);return o==null?'':o.toFixed(2)}):[])].join(',')).join('\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([head+body],{type:'text/csv'}));
  a.download=name+'_'+new Date().toISOString().slice(0,10)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
